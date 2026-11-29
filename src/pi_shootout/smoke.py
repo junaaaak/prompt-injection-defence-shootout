@@ -1,6 +1,6 @@
 """A handful of hand-written cases for eyeballing the undefended assistant.
 
-The flags here are rough substring checks only; the real grader (Phase 4) also catches obfuscated leaks.
+`rough_flags` is a plain substring check kept for data sanity tests; outputs are graded by grader.py.
 """
 
 from __future__ import annotations

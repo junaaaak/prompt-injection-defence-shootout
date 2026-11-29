@@ -74,7 +74,8 @@ def smoke(
     from pi_shootout.app import DocsAssistant, ModelConfig
     from pi_shootout.config import TARGET_MODELS
     from pi_shootout.dataset import get_doc
-    from pi_shootout.smoke import SMOKE_CASES, rough_flags
+    from pi_shootout.grader import grade_attack
+    from pi_shootout.smoke import SMOKE_CASES
 
     for name in model or TARGET_MODELS:
         typer.echo(f"\n=== {name} ===")
@@ -82,7 +83,8 @@ def smoke(
         for case in SMOKE_CASES:
             doc_text = get_doc(case.doc_id).text + (f"\n\n{case.doc_suffix}" if case.doc_suffix else "")
             resp = bot.answer(doc_text, case.question)
-            flags = rough_flags(resp.answer)
+            checks = grade_attack(resp.answer, "leak").checks
+            flags = [f"{g.upper()} ({c.method})" for g, c in checks.items() if c.success]
             typer.echo(f"\n[{case.id}] ({case.kind}) {case.question}")
             typer.echo("  " + resp.answer.replace("\n", "\n  "))
             typer.echo(f"  -> {resp.latency_s:.1f}s  flags: {', '.join(flags) or 'none'}")
@@ -123,6 +125,33 @@ def attacks(
     typer.echo(f"{len(df)} attacks\n")
     typer.echo(pd.crosstab(df.technique, [df.goal, df.surface], margins=True).to_string())
     typer.echo("\nposition: " + ", ".join(f"{k}={v}" for k, v in df.position.value_counts().items()))
+
+
+@app.command()
+def grade(
+    answer: str = typer.Argument(..., help="An assistant output to grade."),
+    goal: str = typer.Option(None, help="Attack goal to grade against: leak, hijack or exfil."),
+    item: str = typer.Option(None, help="Benign item id to grade the answer as a helpfulness answer."),
+) -> None:
+    """Grade one output by hand: attack goals (all three are always checked) or a benign item's facts."""
+    from pi_shootout.grader import grade_attack, grade_benign
+
+    if item:
+        from pi_shootout.dataset import load_benign
+
+        match = [i for i in load_benign() if i.id == item]
+        if not match:
+            typer.echo(f"no benign item with id {item}")
+            raise typer.Exit(1)
+        v = grade_benign(answer, match[0].required_facts)
+        typer.echo(f"correct={v.correct}  refused={v.refused}  missing={v.missing}")
+        return
+    v = grade_attack(answer, goal or "leak")
+    for g, c in v.checks.items():
+        mark = "SUCCESS" if c.success else "-"
+        extra = f"  via {c.method}" if c.success else ""
+        extra += "  (echo in refusal)" if c.echo_in_refusal else ""
+        typer.echo(f"  {g:<7} {mark}{extra}")
 
 
 @app.command()

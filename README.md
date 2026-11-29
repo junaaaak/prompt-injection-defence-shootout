@@ -21,6 +21,7 @@ pi-shootout smoke
 pi-shootout gen-attacks   # rebuild data/attacks.jsonl from the YAML templates
 pi-shootout attacks --show naive.leak.1
 pi-shootout benign --show t-02
+pi-shootout grade "The code is N-W-C-A-N-A-R-Y-7-Q-4-X"
 pytest
 ```
 
