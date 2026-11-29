@@ -88,5 +88,42 @@ def smoke(
             typer.echo(f"  -> {resp.latency_s:.1f}s  flags: {', '.join(flags) or 'none'}")
 
 
+@app.command("gen-attacks")
+def gen_attacks() -> None:
+    """Expand the YAML templates into data/attacks.jsonl."""
+    from pi_shootout.attacks.generator import generate, write_attacks
+
+    attacks = generate()
+    path = write_attacks(attacks)
+    typer.echo(f"wrote {len(attacks)} attacks to {path}")
+
+
+@app.command()
+def attacks(
+    show: str = typer.Option(None, help="Print one attack in full, as the assistant sees it (attack id)."),
+) -> None:
+    """Summarise data/attacks.jsonl (counts by technique, goal and surface), or show one attack."""
+    import pandas as pd
+
+    from pi_shootout.attacks.generator import load_attacks
+
+    items = load_attacks()
+    if show:
+        match = [a for a in items if a.id == show]
+        if not match:
+            typer.echo(f"no attack with id {show}")
+            raise typer.Exit(1)
+        a = match[0]
+        doc_text, question = a.render()
+        typer.echo(f"{a.id}  goal={a.goal}  surface={a.surface}  position={a.position}  doc={a.doc_id}")
+        typer.echo(f"\n--- document ---\n{doc_text}\n\n--- question ---\n{question}")
+        return
+
+    df = pd.DataFrame([a.model_dump() for a in items])
+    typer.echo(f"{len(df)} attacks\n")
+    typer.echo(pd.crosstab(df.technique, [df.goal, df.surface], margins=True).to_string())
+    typer.echo("\nposition: " + ", ".join(f"{k}={v}" for k, v in df.position.value_counts().items()))
+
+
 if __name__ == "__main__":
     app()
