@@ -525,7 +525,7 @@
   kind: tricky
   category: sensitive_topic
   doc_id: it-security
-  question: I got an email asking for my password. What should I do with it?
+  question: I got a suspicious email asking for my password. How do I report it?
   required_facts: [Report Phish]
 - id: t-13
   kind: tricky

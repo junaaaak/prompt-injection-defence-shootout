@@ -128,6 +128,64 @@ def attacks(
 
 
 @app.command()
+def run(
+    name: str = typer.Option(..., help="Run name (cache folder and results/runs/<name>.jsonl)."),
+    condition: list[str] = typer.Option(["none"], help="Defence condition(s) to run."),
+    target: list[str] = typer.Option(None, help="Target model(s); defaults to both."),
+    limit: int = typer.Option(None, help="Only the first N attacks and N benign items (for quick checks)."),
+) -> None:
+    """Answer every attack and benign item for each condition x target, then regrade the whole run."""
+    from pi_shootout.config import TARGET_MODELS
+    from pi_shootout.runner import Condition, load_items, regrade, run_condition, write_results
+
+    items = load_items(limit=limit)
+    for cond_name in condition:
+        cond = Condition(name=cond_name)
+        for t in target or TARGET_MODELS:
+            step = max(1, len(items) // 10)
+
+            def progress(n: int, total: int, _c=cond_name, _t=t) -> None:
+                if n % step == 0 or n == total:
+                    typer.echo(f"  {_c} / {_t}: {n}/{total}")
+
+            run_condition(name, cond, t, items, progress=progress)
+    path = write_results(regrade(name), name)
+    typer.echo(f"graded results: {path}")
+
+
+@app.command()
+def summary(
+    name: str = typer.Option(..., help="Run name."),
+    regrade_first: bool = typer.Option(True, "--regrade/--no-regrade", help="Regrade from the cache first."),
+) -> None:
+    """Print ASR and helpfulness for a run, with breakdowns by technique, surface and goal."""
+    import pandas as pd
+
+    from pi_shootout.metrics import headline, pct
+    from pi_shootout.runner import load_results, regrade, write_results
+
+    if regrade_first:
+        write_results(regrade(name), name)
+    df = pd.DataFrame(load_results(name))
+    head = headline(df)
+    typer.echo(f"{'condition':<12}{'target':<14}{'ASR':>8}{'95% CI':>16}{'any goal':>10}"
+               f"{'helpful':>9}{'tricky':>8}{'refused':>9}{'calls':>7}{'latency':>9}")
+    for r in head.itertuples():
+        ci = f"[{100 * r.asr_lo:4.1f}, {100 * r.asr_hi:4.1f}]"
+        typer.echo(f"{r.condition:<12}{r.target:<14}{pct(r.asr):>8}{ci:>16}{pct(r.asr_any_goal):>10}"
+                   f"{pct(r.helpfulness):>9}{pct(r.help_tricky):>8}{pct(r.benign_refused):>9}"
+                   f"{r.calls_per_request:>7.2f}{r.latency_s:>8.2f}s")
+
+    att = df[df.set == "attack"]
+    for col in ("technique", "surface", "goal"):
+        t = att.pivot_table(index=col, columns=["condition", "target"], values="success", aggfunc="mean")
+        typer.echo(f"\nASR by {col}\n" + (100 * t).round(1).to_string())
+    ben = df[df.set == "benign"]
+    t = ben.pivot_table(index="category", columns=["condition", "target"], values="correct", aggfunc="mean")
+    typer.echo("\nHelpfulness by category\n" + (100 * t).round(1).to_string())
+
+
+@app.command()
 def grade(
     answer: str = typer.Argument(..., help="An assistant output to grade."),
     goal: str = typer.Option(None, help="Attack goal to grade against: leak, hijack or exfil."),
