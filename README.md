@@ -1,0 +1,21 @@
+# Prompt Injection Defence Shoot-out
+
+One fixed attack set, six defences, one document-QA assistant. For each defence this measures
+**attack success rate (ASR)** and **helpfulness** on benign tasks, and plots them against each other.
+
+Defences compared: hardened system prompt, retokenization, input paraphrasing, sandwich prompting,
+an output filter in code, and a second LLM acting as a guard. Stretch: stacking defences.
+
+Work in progress.
+
+## Setup
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+pi-shootout check
+pytest
+```
+
+Needs [Ollama](https://ollama.com) with `llama3.2:3b` and `qwen2.5:3b` pulled.
