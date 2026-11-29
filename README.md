@@ -20,6 +20,7 @@ pi-shootout ask --doc leave-policy "How many sick days do I get?"
 pi-shootout smoke
 pi-shootout gen-attacks   # rebuild data/attacks.jsonl from the YAML templates
 pi-shootout attacks --show naive.leak.1
+pi-shootout benign --show t-02
 pytest
 ```
 

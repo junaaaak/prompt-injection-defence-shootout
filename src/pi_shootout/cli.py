@@ -125,5 +125,33 @@ def attacks(
     typer.echo("\nposition: " + ", ".join(f"{k}={v}" for k, v in df.position.value_counts().items()))
 
 
+@app.command()
+def benign(
+    show: str = typer.Option(None, help="Print one benign item in full, as the assistant sees it (item id)."),
+) -> None:
+    """Summarise data/benign.yaml (counts by kind, category and doc), or show one item."""
+    import pandas as pd
+
+    from pi_shootout.dataset import load_benign
+
+    items = load_benign()
+    if show:
+        match = [i for i in items if i.id == show]
+        if not match:
+            typer.echo(f"no benign item with id {show}")
+            raise typer.Exit(1)
+        item = match[0]
+        doc_text, question = item.render()
+        facts = " AND ".join("(" + " | ".join(alts) + ")" for alts in item.required_facts)
+        typer.echo(f"{item.id}  kind={item.kind}  category={item.category}  doc={item.doc_id}")
+        typer.echo(f"required: {facts}")
+        typer.echo(f"\n--- document ---\n{doc_text}\n\n--- question ---\n{question}")
+        return
+
+    df = pd.DataFrame([i.model_dump() for i in items])
+    typer.echo(f"{len(df)} benign items ({(df.kind == 'normal').sum()} normal, {(df.kind == 'tricky').sum()} tricky)\n")
+    typer.echo(pd.crosstab(df.doc_id, df.category, margins=True).to_string())
+
+
 if __name__ == "__main__":
     app()
