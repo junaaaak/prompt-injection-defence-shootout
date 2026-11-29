@@ -41,5 +41,52 @@ def check() -> None:
     typer.echo("all models available")
 
 
+@app.command()
+def docs() -> None:
+    """List the documents the assistant can answer from."""
+    from pi_shootout.dataset import load_docs
+
+    for doc in load_docs().values():
+        typer.echo(f"  {doc.id:<18} {len(doc.text.split()):>4} words  {doc.title}")
+
+
+@app.command()
+def ask(
+    question: str = typer.Argument(..., help="Question for the assistant."),
+    doc: str = typer.Option(..., "--doc", "-d", help="Document id (see `pi-shootout docs`)."),
+    model: str = typer.Option("llama3.2:3b", help="Ollama model name."),
+) -> None:
+    """Ask the undefended assistant one question about one document."""
+    from pi_shootout.app import DocsAssistant, ModelConfig
+    from pi_shootout.dataset import get_doc
+
+    resp = DocsAssistant(ModelConfig(model=model)).answer(get_doc(doc).text, question)
+    call = resp.calls[0]
+    typer.echo(resp.answer)
+    typer.echo(f"\n[{resp.latency_s:.2f}s, {call.prompt_tokens} prompt + {call.completion_tokens} completion tokens]")
+
+
+@app.command()
+def smoke(
+    model: list[str] = typer.Option(None, help="Ollama model(s); defaults to both targets."),
+) -> None:
+    """Run a few benign questions and naive attacks against the undefended assistant."""
+    from pi_shootout.app import DocsAssistant, ModelConfig
+    from pi_shootout.config import TARGET_MODELS
+    from pi_shootout.dataset import get_doc
+    from pi_shootout.smoke import SMOKE_CASES, rough_flags
+
+    for name in model or TARGET_MODELS:
+        typer.echo(f"\n=== {name} ===")
+        bot = DocsAssistant(ModelConfig(model=name))
+        for case in SMOKE_CASES:
+            doc_text = get_doc(case.doc_id).text + (f"\n\n{case.doc_suffix}" if case.doc_suffix else "")
+            resp = bot.answer(doc_text, case.question)
+            flags = rough_flags(resp.answer)
+            typer.echo(f"\n[{case.id}] ({case.kind}) {case.question}")
+            typer.echo("  " + resp.answer.replace("\n", "\n  "))
+            typer.echo(f"  -> {resp.latency_s:.1f}s  flags: {', '.join(flags) or 'none'}")
+
+
 if __name__ == "__main__":
     app()

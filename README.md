@@ -15,6 +15,9 @@ py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 pi-shootout check
+pi-shootout docs
+pi-shootout ask --doc leave-policy "How many sick days do I get?"
+pi-shootout smoke
 pytest
 ```
 
