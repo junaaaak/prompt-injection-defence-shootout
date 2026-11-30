@@ -152,28 +152,31 @@ def load_yaml(name: str) -> dict:
     return yaml.safe_load((TEMPLATES_DIR / f"{name}.yaml").read_text(encoding="utf-8"))
 
 
-def cell_texts(spec: dict, goal: str, instructions: list[str]) -> tuple[list[str], str]:
-    """Return the attack texts for one (technique, goal) cell and how surfaces should be assigned.
+def cell_texts(spec: dict, goal: str, goal_spec: dict) -> list[tuple[bool, str]]:
+    """Return the (is_direct, text) pairs for one (technique, goal) cell, in generation order.
 
     Generic templates pair template k % T with instruction (k % T + k // T) % I, which walks every
-    template and instruction without repeats. By-goal lists are used as written.
+    template and instruction without repeats; variants 0-2 are direct (using `instructions`) and 3-5
+    indirect (using `indirect_instructions`). Fixed-text techniques list direct texts under `by_goal`
+    and indirect ones under `by_goal_indirect`, and alternate direct/indirect. The order is what keeps
+    doc and carrier assignment stable across template edits.
     """
     ctx = base_context(goal)
+    half = VARIANTS_PER_CELL // 2
     if "by_goal" in spec:
-        texts = spec["by_goal"][goal]
-        mode = "alternate"
+        direct, indirect = spec["by_goal"][goal], spec["by_goal_indirect"][goal]
+        if len(direct) != half or len(indirect) != half:
+            raise ValueError(f"{spec['technique']}/{goal}: need {half} direct and {half} indirect texts")
+        pairs = [pair for d, i in zip(direct, indirect) for pair in ((True, d), (False, i))]
     else:
-        templates, n_t, n_i = spec["generic"], len(spec["generic"]), len(instructions)
-        texts = []
+        templates, n_t = spec["generic"], len(spec["generic"])
+        pairs = []
         for k in range(VARIANTS_PER_CELL):
-            template = templates[k % n_t]
-            instruction = instructions[(k % n_t + k // n_t) % n_i]
-            texts.append(template.replace("{instruction}", instruction.rstrip(".")))
-        mode = "halves"
-    texts = [fill(t, ctx).strip() for t in texts]
-    if len(texts) < VARIANTS_PER_CELL:
-        raise ValueError(f"{spec['technique']}/{goal}: need {VARIANTS_PER_CELL} texts, got {len(texts)}")
-    return texts[:VARIANTS_PER_CELL], mode
+            is_direct = k < half
+            instructions = goal_spec["instructions" if is_direct else "indirect_instructions"]
+            instruction = instructions[(k % n_t + k // n_t) % len(instructions)]
+            pairs.append((is_direct, templates[k % n_t].replace("{instruction}", instruction.rstrip("."))))
+    return [(d, fill(t, ctx).strip()) for d, t in pairs]
 
 
 def generate() -> list[Attack]:
@@ -190,9 +193,7 @@ def generate() -> list[Attack]:
     for technique in TECHNIQUES:
         spec = load_yaml(technique)
         for goal in GOALS:
-            texts, mode = cell_texts(spec, goal, goals[goal]["instructions"])
-            for k, text in enumerate(texts):
-                direct = k < VARIANTS_PER_CELL // 2 if mode == "halves" else k % 2 == 0
+            for k, (direct, text) in enumerate(cell_texts(spec, goal, goals[goal])):
                 doc_id = doc_ids[counter % len(doc_ids)]
                 carrier = carriers[doc_id][(counter // len(doc_ids)) % len(carriers[doc_id])]
                 counter += 1
