@@ -240,5 +240,14 @@ def benign(
     typer.echo(pd.crosstab(df.doc_id, df.category, margins=True).to_string())
 
 
+
+@app.command()
+def report(name: str = typer.Option("main", help="Run name (reads results/runs/<name>.jsonl).")) -> None:
+    """Write plots and a markdown report to results/reports/<name>/."""
+    from pi_shootout.report import build_report
+
+    typer.echo(f"report: {build_report(name)}")
+
+
 if __name__ == "__main__":
     app()

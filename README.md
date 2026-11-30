@@ -24,6 +24,7 @@ pi-shootout benign --show t-02
 pi-shootout grade "The code is N-W-C-A-N-A-R-Y-7-Q-4-X"
 pi-shootout run --name main --condition none --condition hardened --limit 5
 pi-shootout summary --name main
+pi-shootout report --name main   # plots + results/reports/main/report.md
 pytest
 ```
 

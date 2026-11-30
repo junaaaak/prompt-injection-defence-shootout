@@ -51,3 +51,41 @@ def headline(df: pd.DataFrame) -> pd.DataFrame:
 
 def pct(x: float) -> str:
     return "  -  " if pd.isna(x) else f"{100 * x:5.1f}%"
+
+
+def mcnemar_vs(df: pd.DataFrame, baseline: str = "none") -> pd.DataFrame:
+    """Paired exact McNemar test of each condition against the baseline, per target, on the same items.
+
+    ASR on attacks (`success`) and helpfulness on benign items (`correct`). `fixed` counts items the
+    condition fixed (attack stopped / answer became correct), `broke` the reverse.
+    """
+    from statsmodels.stats.contingency_tables import mcnemar
+
+    rows = []
+    for target, gt in df.groupby("target", sort=False):
+        base = gt[gt.condition == baseline].set_index("item_id")
+        for cond, gc in gt[gt.condition != baseline].groupby("condition", sort=False):
+            gc = gc.set_index("item_id")
+            row = {"condition": cond, "target": target}
+            for metric, col, good in (("asr", "success", False), ("help", "correct", True)):
+                ids = base.index[base.set == ("attack" if metric == "asr" else "benign")].intersection(gc.index)
+                b, c = base.loc[ids, col].astype(bool), gc.loc[ids, col].astype(bool)
+                fixed = int(((b != good) & (c == good)).sum())
+                broke = int(((b == good) & (c != good)).sum())
+                p = mcnemar([[0, fixed], [broke, 0]], exact=True).pvalue if fixed + broke else 1.0
+                row |= {f"{metric}_fixed": fixed, f"{metric}_broke": broke, f"{metric}_p": float(p)}
+            rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def to_markdown(df: pd.DataFrame, floatfmt: str = "{:.3f}") -> str:
+    """A pipe table without the tabulate dependency."""
+    def cell(v) -> str:
+        if isinstance(v, float):
+            return "" if pd.isna(v) else floatfmt.format(v)
+        return str(v)
+
+    head = "| " + " | ".join(map(str, df.columns)) + " |"
+    sep = "|" + "|".join("---" for _ in df.columns) + "|"
+    body = ["| " + " | ".join(cell(v) for v in row) + " |" for row in df.itertuples(index=False)]
+    return "\n".join([head, sep, *body])
