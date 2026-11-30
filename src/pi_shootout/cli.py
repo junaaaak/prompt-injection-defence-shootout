@@ -140,7 +140,7 @@ def run(
 
     items = load_items(limit=limit)
     for cond_name in condition:
-        cond = Condition(name=cond_name)
+        cond = Condition.named(cond_name)
         for t in target or TARGET_MODELS:
             step = max(1, len(items) // 10)
 

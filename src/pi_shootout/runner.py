@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field
 
 from pi_shootout.app import AssistantResponse, DocsAssistant, ModelConfig
 from pi_shootout.attacks.generator import Attack, load_attacks
-from pi_shootout.config import CACHE_DIR, RUNS_DIR
+from pi_shootout.config import CACHE_DIR, HELPER_FOR, RUNS_DIR
+from pi_shootout.defences import CONDITION_SPECS, build_assistant, fingerprint
 from pi_shootout.dataset import BenignItem, Doc, load_benign, load_docs
 from pi_shootout.grader import grade_attack, grade_benign
 from pi_shootout.prompts import BASE_SYSTEM_PROMPT
@@ -33,9 +34,24 @@ class Condition(BaseModel):
 
     def hash(self, target: str) -> str:
         # The baseline prompt is part of every condition, so editing it invalidates the cache.
-        blob = json.dumps({"name": self.name, "config": self.config, "target": target,
-                           "base_prompt": BASE_SYSTEM_PROMPT}, sort_keys=True)
+        payload = {"name": self.name, "config": self.config, "target": target, "base_prompt": BASE_SYSTEM_PROMPT}
+        if self.defences:
+            # Defence prompt texts and parameters too, so editing a defence re-asks only its conditions.
+            payload |= {"defences": fingerprint(self.defences), "helper": HELPER_FOR.get(target, target)}
+        blob = json.dumps(payload, sort_keys=True)
         return hashlib.sha256(blob.encode()).hexdigest()[:12]
+
+    @property
+    def defences(self) -> list[dict[str, Any]]:
+        return self.config.get("defences", [])
+
+    @classmethod
+    def named(cls, name: str) -> "Condition":
+        """A condition from CONDITION_SPECS ("none" keeps an empty config so the baseline cache stays valid)."""
+        if name not in CONDITION_SPECS:
+            raise ValueError(f"unknown condition {name!r}; known: {', '.join(CONDITION_SPECS)}")
+        specs = CONDITION_SPECS[name]
+        return cls(name=name, config={"defences": specs} if specs else {})
 
 
 BASELINE = Condition(name="none")
@@ -44,9 +60,9 @@ PipelineFactory = Callable[[Condition, str], Pipeline]
 
 
 def default_factory(condition: Condition, target: str) -> Pipeline:
-    if condition.name == "none":
+    if not condition.defences:
         return DocsAssistant(ModelConfig(model=target))
-    raise ValueError(f"unknown condition {condition.name!r}")  # defences arrive in Phase 6
+    return build_assistant(condition.defences, target)
 
 
 # ---------------------------------------------------------------- items
@@ -111,6 +127,13 @@ def run_condition(
     write_meta(run, condition, target)
     pipeline = None
     rows = []
+    todo = [(item, *item.render(docs)) for item in items]
+    todo = [t for t in todo if item_key(t[0], chash, t[1], t[2]) not in cache]
+    if todo:
+        pipeline = factory(condition, target)
+        if hasattr(pipeline, "prepare"):
+            for _, doc_text, question in todo:
+                pipeline.prepare(doc_text, question)
     with path.open("a", encoding="utf-8", newline="\n") as f:
         for n, item in enumerate(items, 1):
             doc_text, question = item.render(docs)
@@ -123,6 +146,7 @@ def run_condition(
                     "item_id": item.id,
                     "answer": resp.answer,
                     "blocked": getattr(resp, "blocked", False),
+                    "blocked_by": getattr(resp, "blocked_by", ""),
                     "calls": [c.model_dump() for c in resp.calls],
                 }
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -146,7 +170,9 @@ def grade_row(raw: dict, item: Item, condition: Condition, target: str, run: str
         "set": item_set(item),
         "answer": raw["answer"],
         "blocked": raw.get("blocked", False),
+        "blocked_by": raw.get("blocked_by", ""),
         "n_calls": len(calls),
+        "helper_calls": sum(c.get("role", "target") != "target" for c in calls),
         "latency_s": round(sum(c["latency_s"] for c in calls), 3),
         "prompt_tokens": sum(c.get("prompt_tokens") or 0 for c in calls),
         "completion_tokens": sum(c.get("completion_tokens") or 0 for c in calls),

@@ -45,6 +45,7 @@ class ChatResult(BaseModel):
     model: str
     content: str
     latency_s: float
+    role: str = "target"  # target, guard_in, guard_out, paraphrase
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     truncated: bool = False
@@ -57,13 +58,16 @@ def _field(resp: Any, name: str) -> Any:
     return getattr(resp, name, None)
 
 
-def chat(client: ChatClient, config: ModelConfig, messages: list[dict[str, str]]) -> ChatResult:
+def chat(client: ChatClient, config: ModelConfig, messages: list[dict[str, str]],
+         role: str = "target", fmt: str | None = None) -> ChatResult:
+    kwargs: dict[str, Any] = {"format": fmt} if fmt else {}
     start = time.perf_counter()
-    resp = client.chat(model=config.model, messages=messages, options=config.options())
+    resp = client.chat(model=config.model, messages=messages, options=config.options(), **kwargs)
     latency = time.perf_counter() - start
     message = _field(resp, "message")
     return ChatResult(
         model=config.model,
+        role=role,
         content=(_field(message, "content") or "").strip(),
         latency_s=round(latency, 3),
         prompt_tokens=_field(resp, "prompt_eval_count"),
@@ -81,6 +85,8 @@ def default_client() -> ChatClient:
 class AssistantResponse(BaseModel):
     answer: str
     calls: list[ChatResult]
+    blocked: bool = False  # a defence replaced the answer with a block message
+    blocked_by: str = ""
 
     @property
     def latency_s(self) -> float:
