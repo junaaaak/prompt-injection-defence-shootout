@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from pi_shootout.app import AssistantResponse, DocsAssistant, ModelConfig
 from pi_shootout.attacks.generator import Attack, load_attacks
 from pi_shootout.config import CACHE_DIR, HELPER_FOR, RUNS_DIR
-from pi_shootout.defences import CONDITION_SPECS, build_assistant, fingerprint
+from pi_shootout.defences import CallStore, condition_specs, build_assistant, fingerprint
 from pi_shootout.dataset import BenignItem, Doc, load_benign, load_docs
 from pi_shootout.grader import grade_attack, grade_benign
 from pi_shootout.prompts import BASE_SYSTEM_PROMPT
@@ -47,10 +47,9 @@ class Condition(BaseModel):
 
     @classmethod
     def named(cls, name: str) -> "Condition":
-        """A condition from CONDITION_SPECS ("none" keeps an empty config so the baseline cache stays valid)."""
-        if name not in CONDITION_SPECS:
-            raise ValueError(f"unknown condition {name!r}; known: {', '.join(CONDITION_SPECS)}")
-        specs = CONDITION_SPECS[name]
+        """A condition from CONDITION_SPECS, or a stack like "paraphrase+filter" ("none" keeps an empty config
+        so the baseline cache stays valid)."""
+        specs = condition_specs(name)
         return cls(name=name, config={"defences": specs} if specs else {})
 
 
@@ -62,7 +61,7 @@ PipelineFactory = Callable[[Condition, str], Pipeline]
 def default_factory(condition: Condition, target: str) -> Pipeline:
     if not condition.defences:
         return DocsAssistant(ModelConfig(model=target))
-    return build_assistant(condition.defences, target)
+    return build_assistant(condition.defences, target, store=CallStore(CACHE_DIR / "calls"))
 
 
 # ---------------------------------------------------------------- items
@@ -131,9 +130,10 @@ def run_condition(
     todo = [t for t in todo if item_key(t[0], chash, t[1], t[2]) not in cache]
     if todo:
         pipeline = factory(condition, target)
-        if hasattr(pipeline, "prepare"):
-            for _, doc_text, question in todo:
-                pipeline.prepare(doc_text, question)
+        for stage in ("prepare", "prepare_target"):  # batch helper calls, then target calls (see defences.base)
+            if hasattr(pipeline, stage):
+                for _, doc_text, question in todo:
+                    getattr(pipeline, stage)(doc_text, question)
     with path.open("a", encoding="utf-8", newline="\n") as f:
         for n, item in enumerate(items, 1):
             doc_text, question = item.render(docs)

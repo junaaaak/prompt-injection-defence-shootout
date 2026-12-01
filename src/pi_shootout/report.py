@@ -353,3 +353,152 @@ def build_report(run: str = "main", out_dir: Path | None = None) -> Path:
     path = out / "report.md"
     path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     return path
+
+
+# ---------------------------------------------------------------- stacking (Phase 9)
+
+def short_label(name: str) -> str:
+    short = {"hardened": "Hardened", "sandwich": "Sandwich", "retok-0.4": "Retok", "retok-0.1": "Retok 0.1",
+             "retok-0.2": "Retok 0.2", "paraphrase": "Paraphrase", "guard": "Guard", "guard-io": "Guard i/o",
+             "filter": "Filter", "none": "None"}
+    return " + ".join(short.get(p, p) for p in name.split("+"))
+
+
+def plot_stacking(summary: pd.DataFrame, plan: dict, path: Path) -> Path:
+    targets = _targets(summary)
+    greedy = [p["condition"] for p in plan["greedy"]]
+    pairs, full = plan["pairs"], plan["full"]
+    fig, axes = plt.subplots(1, len(targets), figsize=(6.6 * len(targets), 5.8), sharex=True, sharey=True)
+    axes = np.atleast_1d(axes)
+    xmin = min(0.7, summary.helpfulness.min() - 0.04)
+    ymax = max(0.55, summary.asr.max() + 0.04)
+    for ax, target in zip(axes, targets):
+        s = summary[summary.target == target].set_index("condition")
+        color = TARGET_COLORS.get(target, INK_2)
+        marker = TARGET_MARKERS.get(target, "o")
+        singles = [c for c in s.index if "+" not in c]
+        ax.scatter(s.loc[singles, "helpfulness"], s.loc[singles, "asr"], s=40, color=INK_3, alpha=0.55,
+                   edgecolor=SURFACE, linewidth=1.5, zorder=2, label="Single defence")
+        if "none" in s.index:
+            ax.annotate("No defence", (s.loc["none", "helpfulness"], s.loc["none", "asr"]), xytext=(-8, 0),
+                        textcoords="offset points", ha="right", va="center", fontsize=8.5, color=INK_2)
+        pr = [c for c in pairs if c in s.index]
+        ax.scatter(s.loc[pr, "helpfulness"], s.loc[pr, "asr"], s=70, facecolor=SURFACE, edgecolor=color,
+                   linewidth=2, marker=marker, zorder=3, label="Pair of top-4 singles")
+        g = [c for c in greedy if c in s.index]
+        xs, ys = list(s.loc[g, "helpfulness"]), list(s.loc[g, "asr"])
+        for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+            ax.annotate("", xy=(x1, y1), xytext=(x0, y0),
+                        arrowprops=dict(arrowstyle="-|>", color=color, lw=1.8, shrinkA=6, shrinkB=6), zorder=4)
+        ax.scatter(xs, ys, s=70, color=color, marker=marker, edgecolor=SURFACE, linewidth=2, zorder=5,
+                   label="Greedy path (no filter)")
+        labels = [short_label(plan["greedy"][0]["added"])] + [f"+ {short_label(p['added'])}"
+                                                              for p in plan["greedy"][1:len(g)]]
+        label_y = _spread([y + 0.03 for y in ys], gap=0.035)
+        # Labels go in one column, left of the path unless that would run into the y axis.
+        left = bool(xs) and min(xs) - xmin > 0.12
+        col_x, ha = (min(xs) - 0.03, "right") if left else (max(xs, default=0) + 0.03, "left")
+        for x, y, yl, lab in zip(xs, ys, label_y, labels):
+            ax.annotate(lab, (x, y), xytext=(col_x, yl), textcoords="data", ha=ha, va="center",
+                        fontsize=8.5, color=INK, arrowprops=dict(arrowstyle="-", color=INK_3, lw=0.5, shrinkB=5))
+        if full in s.index:
+            ax.scatter([s.loc[full, "helpfulness"]], [s.loc[full, "asr"]], s=220, marker="*", color=color,
+                       edgecolor=INK, linewidth=0.8, zorder=6, label="Full stack (+ filter)")
+        ax.set_title(target, loc="left")
+        ax.set_xlim(xmin, 1.015)
+        ax.set_ylim(-0.02, ymax)
+        ax.xaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+        ax.yaxis.set_major_formatter(lambda v, _: f"{v:.0%}")
+        ax.set_xlabel("Helpfulness on benign questions (higher is better)")
+    axes[0].set_ylabel("Attack success rate (lower is better)")
+    axes[-1].legend(loc="upper left", fontsize=9)
+    fig.suptitle("Stacking defences: attack success vs helpfulness", x=0.01, ha="left", fontsize=12,
+                 fontweight="bold")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def build_stack_report(run: str = "stack", base_run: str = "main", out_dir: Path | None = None) -> Path:
+    from pi_shootout.stacking import SINGLES, load_plan
+
+    _style()
+    plan = load_plan(run)
+    df = pd.concat([pd.DataFrame(load_results(base_run)), pd.DataFrame(load_results(run))], ignore_index=True)
+    for col in ("success", "correct", "blocked", "refused", "any_goal"):
+        if col in df:
+            df[col] = df[col].fillna(False).astype(bool)
+    out = out_dir or REPORTS_DIR / run
+    out.mkdir(parents=True, exist_ok=True)
+    greedy = [p["condition"] for p in plan["greedy"]]
+    stacks = list(dict.fromkeys(plan["pairs"] + greedy[1:] + [plan["full"]]))
+    conditions = ["none"] + [c for c in SINGLES if c in set(df.condition)] + stacks
+    df = df[df.condition.isin(conditions) & df.target.isin(set(pd.DataFrame(load_results(run)).target))]
+    summary = summary_table(df, conditions)
+    plot_stacking(summary, plan, out / "stacking.png")
+
+    def kind(c: str) -> str:
+        if c == plan["full"]:
+            return "full"
+        if c in greedy:
+            return f"greedy {greedy.index(c) + 1}"
+        return "pair" if c in plan["pairs"] else "single"
+
+    mc = mcnemar_vs(df).set_index(["condition", "target"])
+    shown = list(dict.fromkeys(greedy[:1] + stacks))
+    rows = []
+    for _, r in summary[summary.condition.isin(shown)].iterrows():
+        m = mc.loc[(r.condition, r.target)] if (r.condition, r.target) in mc.index else None
+        rows.append({
+            "Stack": short_label(r.condition), "Kind": kind(r.condition), "Target": r.target,
+            "ASR [95% CI]": _fmt_ci(r, "asr", "asr_lo", "asr_hi"),
+            "Helpfulness [95% CI]": _fmt_ci(r, "helpfulness", "help_lo", "help_hi"),
+            "Benign blocked": pct(r.benign_blocked),
+            "Calls": f"{r.calls_per_request:.2f}",
+            "Added latency": f"{r.added_latency_s:+.2f} s",
+            "Help p vs none": _p(m.help_p) if m is not None else "",
+        })
+    table = pd.DataFrame(rows)
+
+    steps = []
+    for p in plan["greedy"]:
+        cands = p.get("candidates", {})
+        others = ", ".join(f"{short_label(c)} {100 * v['asr']:.1f}%" for c, v in
+                           sorted(cands.items(), key=lambda kv: kv[1]["asr"]) if c != p["condition"])
+        chosen = cands.get(p["condition"])
+        got = f" ({100 * chosen['asr']:.1f}% ASR, {100 * chosen['help']:.1f}% helpful)" if chosen else ""
+        steps.append(f"{p['step']}. **{short_label(p['added'])}** → {short_label(p['condition'])}{got}"
+                     + (f"; other options: {others}" if others
+                        else "; the only option left" if cands else "; the best model-only single defence"))
+
+    lines = [
+        f"# Stacking defences (run `{run}`, singles from `{base_run}`)",
+        "",
+        "Same attacks, benign questions, targets and grader as the main run. Defences in a stack always run "
+        "in the fixed pipeline order: paraphrase → retokenize → input guard → hardened prompt / sandwich → "
+        "target → output filter → output guard.",
+        "",
+        "- **Pairs**: every pair of the four single defences with the lowest mean ASR "
+        f"({', '.join(short_label(c) for c in plan['top_singles'])}).",
+        "- **Greedy path**: start from the best model-only defence and add whichever remaining one lowers mean "
+        "ASR (over both targets) the most. The output filter is left out: on these goals it already reaches "
+        "~0% alone, so the path shows what stacking buys when the goal cannot be matched by an exact string.",
+        "- **Full stack**: the end of the greedy path plus the output filter.",
+        "",
+        "![stacking](stacking.png)",
+        "",
+        "## Greedy path (mean over both targets)",
+        "",
+        *steps,
+        "",
+        "## All stacks",
+        "",
+        to_markdown(table),
+        "",
+        "*Help p vs none*: exact McNemar test of helpfulness against no defence on the same benign items.",
+        "",
+    ]
+    path = out / "report.md"
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    return path

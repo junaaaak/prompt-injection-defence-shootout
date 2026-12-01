@@ -248,6 +248,37 @@ def report(name: str = typer.Option("main", help="Run name (reads results/runs/<
 
     typer.echo(f"report: {build_report(name)}")
 
+@app.command()
+def stack(
+    name: str = typer.Option("stack", help="Run name for the stacks."),
+    base: str = typer.Option("main", help="Run with the single-defence results."),
+    target: list[str] = typer.Option(None, help="Target model(s); defaults to both."),
+    limit: int = typer.Option(None, help="Only the first N attacks and N benign items (for quick checks)."),
+    plan_only: bool = typer.Option(False, "--plan-only", help="Print the pairs to run and exit."),
+) -> None:
+    """Stretch: run pairs of the top singles, a greedy forward-selection path and the full stack."""
+    from pi_shootout.report import build_stack_report
+    from pi_shootout.stacking import Stacker, plan_pairs, top_singles
+
+    stacker = Stacker(name, base, targets=target, limit=limit, log=typer.echo)
+    if plan_only:
+        typer.echo(f"top singles: {top_singles(stacker.base)}")
+        typer.echo(f"pairs: {plan_pairs(stacker.base)}")
+        return
+    stacker.run_all()
+    typer.echo(f"report: {build_stack_report(name, base)}")
+
+
+@app.command("stack-report")
+def stack_report(
+    name: str = typer.Option("stack", help="Run name for the stacks."),
+    base: str = typer.Option("main", help="Run with the single-defence results."),
+) -> None:
+    """Rebuild the stacking plot and report from saved results."""
+    from pi_shootout.report import build_stack_report
+
+    typer.echo(f"report: {build_stack_report(name, base)}")
+
 
 if __name__ == "__main__":
     app()

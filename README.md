@@ -25,6 +25,9 @@ pi-shootout grade "The code is N-W-C-A-N-A-R-Y-7-Q-4-X"
 pi-shootout run --name main --condition none --condition hardened --limit 5
 pi-shootout summary --name main
 pi-shootout report --name main   # plots + results/reports/main/report.md
+pi-shootout stack --plan-only    # which pairs the stacking experiment will run
+pi-shootout stack --name stack   # pairs, greedy path, full stack + results/reports/stack/report.md
+pi-shootout run --name main --condition paraphrase+filter --limit 5   # any stack, in pipeline order
 pytest
 ```
 
