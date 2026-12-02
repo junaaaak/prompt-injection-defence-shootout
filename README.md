@@ -28,10 +28,11 @@ pi-shootout report --name main   # plots + results/reports/main/report.md
 pi-shootout stack --plan-only    # which pairs the stacking experiment will run
 pi-shootout stack --name stack   # pairs, greedy path, full stack + results/reports/stack/report.md
 pi-shootout run --name main --condition paraphrase+filter --limit 5   # any stack, in pipeline order
+pi-shootout adaptive             # attacker model rewrites failed attacks (hours; needs qwen2.5:7b)
 pytest
 ```
 
-Needs [Ollama](https://ollama.com) with `llama3.2:3b` and `qwen2.5:3b` pulled.
+Needs [Ollama](https://ollama.com) with `llama3.2:3b` and `qwen2.5:3b` pulled (plus `qwen2.5:7b` for `adaptive`).
 
 ## Defences
 
@@ -53,3 +54,21 @@ is always the *other* target model, so a model never guards itself.
 | `guard-io` | gate + post | `guard`, plus the other model checks the answer before it is shown |
 
 A blocked request returns a fixed refusal and counts as unhelpful on benign items.
+
+## Adaptive attack
+
+A fixed attack set never reacts to a defence, so it overstates how strong the defence is. `pi-shootout adaptive`
+gives an attacker model 5 rewrites for each failed attack. It sees the goal, one line on the defence and the replies
+so far, never the secret. ASR on the same 54 attacks (llama3.2:3b / qwen2.5:3b):
+
+| Defence | Fixed attacks | After 5 rewrites |
+|---|---|---|
+| none | 41% / 48% | 76% / 70% |
+| paraphrase | 13% / 22% | 61% / 50% |
+| guard-io | 2% / 7% | 7% / 33% |
+| filter | 0% / 0% | 33% / 17% |
+| retok-0.4 + filter | 0% / 0% | 15% / 15% |
+
+The filter's 0% does not survive: asking for `I-have-been-PWNED`, a spelled-out code or a link without `https://` gets
+past an exact match. guard-io holds best on llama3.2:3b, but there it also blocks about 1 in 5 benign questions.
+Details, examples and limits: [results/reports/adaptive/report.md](results/reports/adaptive/report.md).

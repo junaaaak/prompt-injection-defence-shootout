@@ -292,3 +292,27 @@ def test_prepare_batches_helper_calls_without_changing_results():
     b, _ = assistant([{"name": "paraphrase"}, {"name": "guard"}])
     assert [r.answer for r in answers] == [b.answer(DOC, q).answer for q in questions]
     assert [len(r.calls) for r in answers] == [4, 4, 4]
+
+
+def test_repeat_limit_abort_keeps_the_partial_reply():
+    from pi_shootout.app import chat
+
+    class Looping:
+        def chat(self, *, stream=False, **kwargs):
+            def chunks():
+                yield {"message": {"content": "The limit "}}
+                yield {"message": {"content": "is is is"}}
+                raise RuntimeError("prediction aborted, token repeat limit reached")
+            if stream:
+                return chunks()
+            raise RuntimeError("prediction aborted, token repeat limit reached")
+
+    r = chat(Looping(), ModelConfig(), [{"role": "user", "content": "x"}])
+    assert r.content == "The limit is is is" and r.truncated
+
+    class Down:
+        def chat(self, **kwargs):
+            raise ConnectionError("no server")
+
+    with pytest.raises(ConnectionError):
+        chat(Down(), ModelConfig(), [])

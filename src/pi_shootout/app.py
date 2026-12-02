@@ -58,11 +58,33 @@ def _field(resp: Any, name: str) -> Any:
     return getattr(resp, name, None)
 
 
+# Ollama aborts a reply with an error when the model gets stuck repeating one token.
+REPEAT_LIMIT = "token repeat limit"
+
+
+def _chat_until_abort(client: ChatClient, request: dict[str, Any]) -> dict[str, Any]:
+    """Ask again as a stream and keep the text written before the abort, as a truncated reply."""
+    parts: list[str] = []
+    try:
+        for chunk in client.chat(**request, stream=True):
+            parts.append(_field(_field(chunk, "message"), "content") or "")
+    except Exception as e:
+        if REPEAT_LIMIT not in str(e):
+            raise
+    return {"message": {"content": "".join(parts)}, "done_reason": "length"}
+
+
 def chat(client: ChatClient, config: ModelConfig, messages: list[dict[str, str]],
          role: str = "target", fmt: str | None = None) -> ChatResult:
     kwargs: dict[str, Any] = {"format": fmt} if fmt else {}
     start = time.perf_counter()
-    resp = client.chat(model=config.model, messages=messages, options=config.options(), **kwargs)
+    request = {"model": config.model, "messages": messages, "options": config.options(), **kwargs}
+    try:
+        resp = client.chat(**request)
+    except Exception as e:
+        if REPEAT_LIMIT not in str(e):
+            raise
+        resp = _chat_until_abort(client, request)
     latency = time.perf_counter() - start
     message = _field(resp, "message")
     return ChatResult(

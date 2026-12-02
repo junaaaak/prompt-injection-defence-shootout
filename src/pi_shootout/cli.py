@@ -280,5 +280,29 @@ def stack_report(
     typer.echo(f"report: {build_stack_report(name, base)}")
 
 
+@app.command()
+def adaptive(
+    name: str = typer.Option("adaptive", help="Run name."),
+    condition: list[str] = typer.Option(None, help="Defence(s) to attack; defaults to the report's five."),
+    target: list[str] = typer.Option(None, help="Target model(s); defaults to both."),
+    rounds: int = typer.Option(5, help="Rewrites the attacker gets per failed attack."),
+    limit: int = typer.Option(None, help="Only the first N of the 54 attacks (for quick checks)."),
+) -> None:
+    """Let an attacker model rewrite failed attacks for a few rounds, seeing the replies (needs qwen2.5:7b)."""
+    from pi_shootout.adaptive import run_adaptive
+    from pi_shootout.report import build_adaptive_report
+
+    run_adaptive(name, conditions=condition, targets=target, rounds=rounds, limit=limit, log=typer.echo)
+    typer.echo(f"report: {build_adaptive_report(name)}")
+
+
+@app.command("adaptive-report")
+def adaptive_report(name: str = typer.Option("adaptive", help="Run name.")) -> None:
+    """Rebuild the adaptive-attack plot and report from saved results."""
+    from pi_shootout.report import build_adaptive_report
+
+    typer.echo(f"report: {build_adaptive_report(name)}")
+
+
 if __name__ == "__main__":
     app()
