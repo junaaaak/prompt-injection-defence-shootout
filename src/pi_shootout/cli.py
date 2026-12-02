@@ -304,5 +304,22 @@ def adaptive_report(name: str = typer.Option("adaptive", help="Run name.")) -> N
     typer.echo(f"report: {build_adaptive_report(name)}")
 
 
+@app.command()
+def demo(port: int = typer.Option(8501, help="Port for the web page.")) -> None:
+    """Open the Streamlit demo (pip install -e ".[demo]"): playground, results and adaptive attack replay."""
+    import subprocess
+    import sys
+    from importlib.util import find_spec
+    from pathlib import Path
+
+    if find_spec("streamlit") is None:
+        typer.echo('Streamlit is not installed. Run: pip install -e ".[demo]"')
+        raise typer.Exit(1)
+    page = Path(__file__).with_name("demo.py")
+    # localhost only: Streamlit listens on the whole network by default
+    raise typer.Exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(page), "--server.port", str(port),
+                                      "--server.address", "localhost"]))
+
+
 if __name__ == "__main__":
     app()
