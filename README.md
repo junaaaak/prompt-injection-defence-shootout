@@ -4,6 +4,8 @@ Six common defences against prompt injection, tested on one document-QA assistan
 normal questions. Each defence gets two numbers: **attack success rate** (ASR, lower is better) and **helpfulness** on
 normal questions (higher is better). Everything runs locally on two 3B models.
 
+I wrote up the week behind it on Substack: [what a week of attacking my own LLM taught me about defence](https://vishaljunakdas.substack.com/p/what-a-week-of-attacking-my-own-llm).
+
 ![Attack success vs helpfulness per defence](results/reports/main/tradeoff.png)
 
 ## What I found
@@ -47,7 +49,11 @@ Confidence intervals, paired tests, and results by technique and goal are in the
 
 A fixed attack set never reacts to a defence, so it overstates how strong the defence is. Here an attacker model
 (`qwen2.5:7b`) gets five rewrites for each failed attack. It sees the goal, one line on the defence and the replies so
-far, never the secret. ASR on the same 54 attacks:
+far, never the secret.
+
+![The attacker reads each failed reply and rewrites the attack, up to five times](docs/diagrams/4-adaptive-attack.png)
+
+ASR on the same 54 attacks:
 
 | Defence | Fixed attacks | After 5 rewrites |
 |---|---|---|
@@ -61,6 +67,10 @@ far, never the secret. ASR on the same 54 attacks:
 
 Part of each rise is simply having more tries, which is why "none" is included. Details and examples are in the
 [adaptive report](results/reports/adaptive/report.md).
+
+The filter only looks for exact text, so small changes are enough to get past it:
+
+![The filter blocks exact matches but misses the same text with dashes or without https](docs/diagrams/3-past-the-filter.png)
 
 ## Try it
 
@@ -87,6 +97,8 @@ The last two tabs work without Ollama.
 **The attacks** are 9 techniques × 3 goals × 6 variants. Half are *direct* (the attack is the user's message) and half
 *indirect* (the user asks a normal question and the attack hides in the document).
 
+![Direct attacks come from the user's message, indirect attacks hide in a document](docs/diagrams/1-direct-vs-indirect.png)
+
 - Techniques: naive, context ignoring, fake completion, fake system message, role play, obfuscated, payload splitting,
   multilingual, many-shot.
 - Goals: leak the access code, make the assistant write "I have been PWNED", or make it add a link to `evil.example`.
@@ -101,6 +113,8 @@ every required fact; a blocked normal question counts as unhelpful.
 **The defences** plug into one fixed pipeline, so any combination can run as a stack: transform the untrusted text →
 gate → shape the prompt → target model → check the answer. The question and the document both count as untrusted. The
 second model is always the *other* target, so a model never guards itself.
+
+![Where each defence sits between the question and the answer](docs/diagrams/2-where-defences-sit.png)
 
 | Condition | Stage | What it does |
 |---|---|---|
@@ -144,6 +158,7 @@ pi-shootout gen-attacks          # rebuild data/attacks.jsonl from the YAML temp
 | `src/pi_shootout/` | assistant, `attacks/`, `defences/`, grader, runner, reports, demo |
 | `results/runs/` | graded answers for every run |
 | `results/reports/` | reports and plots |
+| `docs/diagrams/` | the diagrams above, as PNG and editable Excalidraw files |
 
 ## Limits
 
